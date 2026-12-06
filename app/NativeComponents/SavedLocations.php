@@ -226,6 +226,7 @@ class SavedLocations extends NativeComponent
 
         $this->name = '';
         $this->showAddLocation = false;
+        app(BackgroundAlertSchedule::class)->sync();
         Dialog::toast(__('ui.locations.location_saved', ['location' => $location->name]), 'short');
 
         if ($this->fullScreenAddLocation) {
@@ -252,6 +253,7 @@ class SavedLocations extends NativeComponent
             return;
         }
 
+        app(BackgroundAlertSchedule::class)->sync();
         $this->error = null;
         Dialog::toast(__('ui.locations.primary_updated'), 'short');
     }
@@ -313,7 +315,10 @@ class SavedLocations extends NativeComponent
             $location->delete();
 
             if ($wasDefault) {
-                Location::query()->orderBy('sort_order')->first()?->update(['is_default' => true]);
+                Location::query()
+                    ->orderBy('sort_order')
+                    ->orderBy('created_at')
+                    ->first()?->update(['is_default' => true]);
             }
         }, attempts: 3);
 
@@ -343,6 +348,7 @@ class SavedLocations extends NativeComponent
                 Location::query()->where('is_default', true)->update(['is_default' => false]);
                 $location->update(['is_default' => true]);
             });
+            app(BackgroundAlertSchedule::class)->sync();
             $this->name = '';
             $this->clearPendingNearbyLocation();
             Dialog::toast(__('ui.locations.using_location', ['location' => $location->name]), 'short');

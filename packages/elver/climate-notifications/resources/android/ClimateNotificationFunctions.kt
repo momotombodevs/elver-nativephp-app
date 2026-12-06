@@ -171,13 +171,20 @@ private object ClimateAlertSchedule {
         val locations = schedule.optJSONArray("locations") ?: JSONArray()
         val alerts = flattenAlerts(locations)
         val states = reconcileStates(preferences.getString(ALERT_STATES_KEY, "{}"), alerts)
+        val notificationPreferences = schedule.optJSONObject("notifications") ?: JSONObject()
+        val notificationsEnabled = notificationPreferences.optBoolean("enabled", true)
+        val customAlertsEnabled = notificationPreferences.optBoolean("critical", true)
+        val recommendationRules = schedule.optJSONArray("recommendationRules") ?: JSONArray()
+        val hasCustomAlerts = customAlertsEnabled && hasAlerts(locations)
+        val hasRecommendations = recommendationRules.length() > 0
 
         preferences.edit()
             .putString(SCHEDULE_KEY, schedule.toString())
             .putString(ALERT_STATES_KEY, states.toString())
             .apply()
 
-        if (locations.length() == 0 || !notificationsAllowed(context)) {
+        if (locations.length() == 0 || !notificationsEnabled ||
+            (!hasCustomAlerts && !hasRecommendations) || !notificationsAllowed(context)) {
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
             WorkManager.getInstance(context).cancelUniqueWork(LEGACY_WORK_NAME)
             return
@@ -226,7 +233,13 @@ private object ClimateAlertSchedule {
     }
 
     fun isActive(context: Context, alertId: String, signature: String): Boolean {
-        val locations = schedule(context)?.optJSONArray("locations") ?: return false
+        val schedule = schedule(context) ?: return false
+        val notifications = schedule.optJSONObject("notifications") ?: return false
+        if (!notifications.optBoolean("enabled", false) || !notifications.optBoolean("critical", false)) {
+            return false
+        }
+
+        val locations = schedule.optJSONArray("locations") ?: return false
 
         for (locationIndex in 0 until locations.length()) {
             val alerts = locations.optJSONObject(locationIndex)?.optJSONArray("alerts") ?: continue
@@ -235,6 +248,37 @@ private object ClimateAlertSchedule {
                 if (alert.optString("id") == alertId && alert.optString("signature") == signature) {
                     return true
                 }
+            }
+        }
+
+        return false
+    }
+
+    fun isRecommendationActive(context: Context, locationId: String, rule: JSONObject): Boolean {
+        val schedule = schedule(context) ?: return false
+        val notifications = schedule.optJSONObject("notifications") ?: return false
+        if (!notifications.optBoolean("enabled", false)) {
+            return false
+        }
+
+        val locations = schedule.optJSONArray("locations") ?: return false
+        var locationIsScheduled = false
+        for (index in 0 until locations.length()) {
+            if (locations.optJSONObject(index)?.optString("id") == locationId) {
+                locationIsScheduled = true
+                break
+            }
+        }
+        if (!locationIsScheduled) {
+            return false
+        }
+
+        val code = rule.optString("code")
+        val currentRules = schedule.optJSONArray("recommendationRules") ?: return false
+        for (index in 0 until currentRules.length()) {
+            val currentRule = currentRules.optJSONObject(index) ?: continue
+            if (currentRule.optString("code") == code && currentRule.toString() == rule.toString()) {
+                return true
             }
         }
 
@@ -297,6 +341,17 @@ private object ClimateAlertSchedule {
         }
 
         return alerts
+    }
+
+    private fun hasAlerts(locations: JSONArray): Boolean {
+        for (index in 0 until locations.length()) {
+            val alerts = locations.optJSONObject(index)?.optJSONArray("alerts") ?: continue
+            if (alerts.length() > 0) {
+                return true
+            }
+        }
+
+        return false
     }
 
     private fun reconcileStates(previousJson: String?, alerts: JSONArray): JSONObject {
@@ -408,57 +463,55 @@ class ClimateAlertWorker(
             val alerts = location.optJSONArray("alerts") ?: JSONArray()
             val now = System.currentTimeMillis()
 
-            for (alertIndex in 0 until alerts.length()) {
-                if (isStopped) {
-                    return Result.success()
-                }
+            if (preferences.optBoolean("critical", true)) {
+                for (alertIndex in 0 until alerts.length()) {
+                    if (isStopped) {
+                        return Result.success()
+                    }
 
-                val alert = alerts.optJSONObject(alertIndex) ?: continue
-                val id = alert.optString("id")
-                val signature = alert.optString("signature")
-                val metric = alert.optString("metric")
-                val value = current[metric]
-                val state = alertState(value, alert.optString("operator"), alert.optDouble("threshold", Double.NaN))
-                val saved = states.optJSONObject(id)
-                val previousState = if (saved == null || saved.optString("signature") != signature) {
-                    alert.optString("lastState").takeUnless { it == "null" }
-                } else {
-                    saved.optString("state").takeUnless { it == "null" }
-                }
+                    val alert = alerts.optJSONObject(alertIndex) ?: continue
+                    val id = alert.optString("id")
+                    val signature = alert.optString("signature")
+                    val metric = alert.optString("metric")
+                    val value = current[metric]
+                    val state = alertState(value, alert.optString("operator"), alert.optDouble("threshold", Double.NaN))
+                    val saved = states.optJSONObject(id)
+                    val previousState = if (saved == null || saved.optString("signature") != signature) {
+                        alert.optString("lastState").takeUnless { it == "null" }
+                    } else {
+                        saved.optString("state").takeUnless { it == "null" }
+                    }
 
-                if (state == "exceeded" && previousState != "exceeded" &&
-                    preferences.optBoolean("critical", true)
-                    && ClimateAlertSchedule.isActive(applicationContext, id, signature)) {
-                    showNotification(
-                        context = applicationContext,
-                        locationId = location.optString("id"),
-                        locationName = location.optString("name"),
-                        alert = alert,
-                        channelId = CRITICAL_CHANNEL_ID,
-                        title = alert.optString("notificationTitle").ifBlank { "Elver alert" },
-                        message = alert.optString("notificationMessage").ifBlank { "A configured climate threshold was exceeded." },
-                        notificationId = id.hashCode(),
+                    if (state == "exceeded" && previousState != "exceeded" &&
+                        ClimateAlertSchedule.isActive(applicationContext, id, signature)) {
+                        showNotification(
+                            context = applicationContext,
+                            locationId = location.optString("id"),
+                            locationName = location.optString("name"),
+                            alert = alert,
+                            channelId = CRITICAL_CHANNEL_ID,
+                            title = alert.optString("notificationTitle").ifBlank { "Elver alert" },
+                            message = alert.optString("notificationMessage").ifBlank { "A configured climate threshold was exceeded." },
+                            notificationId = id.hashCode(),
+                        )
+                    }
+
+                    states.put(
+                        id,
+                        JSONObject()
+                            .put("signature", signature)
+                            .put("state", state)
+                            .put("evaluatedAt", now),
                     )
                 }
-
-                states.put(
-                    id,
-                    JSONObject()
-                        .put("signature", signature)
-                        .put("state", state)
-                        .put("evaluatedAt", now),
-                )
             }
 
-            if (preferences.optBoolean("recommendations", true)
-                || preferences.optBoolean("rapidChanges", true)) {
+            if (recommendationRules.length() > 0) {
                 recommendationNotificationSent = evaluateRecommendations(
                     forecast = forecast,
                     location = location,
                     rules = recommendationRules,
                     states = states,
-                    allowRecommendations = preferences.optBoolean("recommendations", true),
-                    allowRapidChanges = preferences.optBoolean("rapidChanges", true),
                     notificationAlreadySent = recommendationNotificationSent,
                 )
             }
@@ -516,8 +569,6 @@ class ClimateAlertWorker(
         location: JSONObject,
         rules: JSONArray,
         states: JSONObject,
-        allowRecommendations: Boolean,
-        allowRapidChanges: Boolean,
         notificationAlreadySent: Boolean,
     ): Boolean {
         val current = currentValues(forecast)
@@ -529,11 +580,6 @@ class ClimateAlertWorker(
         for (index in 0 until rules.length()) {
             val rule = rules.optJSONObject(index) ?: continue
             val code = rule.optString("code")
-            val rapidChange = code == "rapid_temperature_change"
-            if (rapidChange && !allowRapidChanges || !rapidChange && !allowRecommendations) {
-                continue
-            }
-
             val active = recommendationActive(code, rule, current, hourly)
             val stateKey = "recommendation:$locationId:$code"
             val signature = rule.toString()
@@ -562,6 +608,10 @@ class ClimateAlertWorker(
         }
 
         val rule = candidate ?: return notificationAlreadySent
+        if (!ClimateAlertSchedule.isRecommendationActive(applicationContext, locationId, rule)) {
+            return notificationAlreadySent
+        }
+
         val code = rule.optString("code")
         val stateKey = "recommendation:$locationId:$code"
         showNotification(
@@ -658,14 +708,22 @@ class ClimateAlertWorker(
             return
         }
 
+        val isRecommendation = channelId == RECOMMENDATION_CHANNEL_ID
+        val route = if (isRecommendation) {
+            "/alerts"
+        } else {
+            notificationRoute(locationId, alert)
+        }
         val locationIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            ?.takeIf { locationId.isNotBlank() && alert.optString("id").isNotBlank() }
-            ?.putExtra("notification_url", notificationRoute(locationId, alert))
+            ?.takeIf {
+                isRecommendation || (locationId.isNotBlank() && alert.optString("id").isNotBlank())
+            }
+            ?.putExtra("notification_url", route)
         val contentIntent = locationIntent?.let {
             PendingIntent.getActivity(
                 context,
-                alert.optString("id").hashCode(),
+                notificationId,
                 it,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )

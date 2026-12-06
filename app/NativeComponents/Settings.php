@@ -8,6 +8,7 @@ use App\Models\Location;
 use App\Services\Localization\LocalePreferences;
 use App\Services\Weather\BackgroundAlertSchedule;
 use App\Services\Weather\UnitPreferences;
+use App\Services\Weather\WeatherRecommendationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -30,13 +31,17 @@ class Settings extends NativeComponent
 
     public bool $notificationsEnabled = true;
 
-    public bool $notificationCritical = true;
+    public bool $notificationCustomAlerts = true;
 
-    public bool $notificationRecommendations = true;
+    public bool $notificationHeatHumidity = true;
 
-    public bool $notificationRapidChanges = true;
+    public bool $notificationUvHigh = true;
 
-    public bool $notificationDailySummary = false;
+    public bool $notificationRainSoon = true;
+
+    public bool $notificationStrongWind = true;
+
+    public bool $notificationRapidTemperatureChange = true;
 
     public ?bool $notificationPermissionGranted = null;
 
@@ -74,6 +79,8 @@ class Settings extends NativeComponent
             Location::query()->where('is_default', true)->update(['is_default' => false]);
             Location::query()->whereKey($locationId)->update(['is_default' => true]);
         });
+
+        app(BackgroundAlertSchedule::class)->sync();
     }
 
     public function chooseDefaultLocation(string $locationId): void
@@ -181,24 +188,34 @@ class Settings extends NativeComponent
         app(BackgroundAlertSchedule::class)->sync();
     }
 
-    public function updatedNotificationCritical(bool $enabled): void
+    public function updatedNotificationCustomAlerts(bool $enabled): void
     {
         $this->saveNotificationPreference('notification_critical', $enabled);
     }
 
-    public function updatedNotificationRecommendations(bool $enabled): void
+    public function updatedNotificationHeatHumidity(bool $enabled): void
     {
-        $this->saveNotificationPreference('notification_recommendations', $enabled);
+        $this->saveRecommendationNotificationPreference('heat_humidity', $enabled);
     }
 
-    public function updatedNotificationRapidChanges(bool $enabled): void
+    public function updatedNotificationUvHigh(bool $enabled): void
     {
-        $this->saveNotificationPreference('notification_rapid_changes', $enabled);
+        $this->saveRecommendationNotificationPreference('uv_high', $enabled);
     }
 
-    public function updatedNotificationDailySummary(bool $enabled): void
+    public function updatedNotificationRainSoon(bool $enabled): void
     {
-        $this->saveNotificationPreference('notification_daily_summary', $enabled);
+        $this->saveRecommendationNotificationPreference('rain_soon', $enabled);
+    }
+
+    public function updatedNotificationStrongWind(bool $enabled): void
+    {
+        $this->saveRecommendationNotificationPreference('strong_wind', $enabled);
+    }
+
+    public function updatedNotificationRapidTemperatureChange(bool $enabled): void
+    {
+        $this->saveRecommendationNotificationPreference('rapid_temperature_change', $enabled);
     }
 
     public function requestNotificationPermission(): void
@@ -239,8 +256,11 @@ class Settings extends NativeComponent
 
     private function refreshSettings(): void
     {
-        $default = Location::query()->where('is_default', true)->orderBy('sort_order')->first()
-            ?? Location::query()->orderBy('sort_order')->first();
+        $default = Location::query()
+            ->orderByDesc('is_default')
+            ->orderBy('sort_order')
+            ->orderBy('created_at')
+            ->first();
         $this->defaultLocationChoice = $default === null ? '' : $this->locationLabel($default);
         $this->unitsChoice = app(UnitPreferences::class)->isImperial() ? '°F' : '°C';
         $this->notificationsEnabled = AppSetting::query()->whereKey('notifications_enabled')->value('value') !== '0';
@@ -248,10 +268,13 @@ class Settings extends NativeComponent
         $this->localeChoice = app(LocalePreferences::class)->preference() === LocalePreferences::ENGLISH
             ? __('ui.settings.english')
             : __('ui.settings.spanish_nicaragua');
-        $this->notificationCritical = $this->notificationPreference('notification_critical', true);
-        $this->notificationRecommendations = $this->notificationPreference('notification_recommendations', true);
-        $this->notificationRapidChanges = $this->notificationPreference('notification_rapid_changes', true);
-        $this->notificationDailySummary = $this->notificationPreference('notification_daily_summary', false);
+        $recommendations = app(WeatherRecommendationService::class);
+        $this->notificationCustomAlerts = $this->notificationPreference('notification_critical', true);
+        $this->notificationHeatHumidity = $recommendations->notificationRuleEnabled('heat_humidity');
+        $this->notificationUvHigh = $recommendations->notificationRuleEnabled('uv_high');
+        $this->notificationRainSoon = $recommendations->notificationRuleEnabled('rain_soon');
+        $this->notificationStrongWind = $recommendations->notificationRuleEnabled('strong_wind');
+        $this->notificationRapidTemperatureChange = $recommendations->notificationRuleEnabled('rapid_temperature_change');
     }
 
     private function checkNotificationPermission(): void
@@ -313,6 +336,12 @@ class Settings extends NativeComponent
     {
         $this->saveSetting($key, $enabled ? '1' : '0');
         app(BackgroundAlertSchedule::class)->sync();
+    }
+
+    private function saveRecommendationNotificationPreference(string $code, bool $enabled): void
+    {
+        $key = app(WeatherRecommendationService::class)->notificationRulePreferenceKey($code);
+        $this->saveNotificationPreference($key, $enabled);
     }
 
     private function notificationPreference(string $key, bool $default): bool

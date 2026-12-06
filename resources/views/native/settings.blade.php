@@ -57,11 +57,10 @@
         />
     </native:list-section>
 
-    <native:list-section header="{{ __('ui.settings.alerts') }}">
+    <native:list-section header="{{ __('ui.settings.alerts') }}" footer="{{ __('ui.settings.notification_note') }}">
         <native:list-item
             ref="settings-manage-alerts"
             headline="{{ __('ui.settings.manage_alerts') }}"
-            supporting="{{ __('ui.settings.notification_note') }}"
             leadingIcon="notifications"
             trailingIcon="forward"
             @navigate="'/alerts'"
@@ -70,23 +69,36 @@
             <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.local_notifications') }}</native:text>
             <native:toggle native:model="notificationsEnabled" :a11y-label="__('ui.settings.local_notifications')" />
         </native:row>
-        <native:row ref="settings-critical" class="w-full items-center justify-between gap-4 px-4 py-3">
-            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.important_alerts') }}</native:text>
-            <native:toggle native:model="notificationCritical" :a11y-label="__('ui.settings.important_alerts')" />
+        <native:row ref="settings-custom-alerts" class="w-full items-center justify-between gap-4 px-4 py-3">
+            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.custom_alerts') }}</native:text>
+            <native:toggle native:model="notificationCustomAlerts" :a11y-label="__('ui.settings.custom_alerts')" />
         </native:row>
-        <native:row ref="settings-recommendations" class="w-full items-center justify-between gap-4 px-4 py-3">
-            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.useful_recommendations') }}</native:text>
-            <native:toggle native:model="notificationRecommendations" :a11y-label="__('ui.settings.useful_recommendations')" />
-        </native:row>
-        <native:row ref="settings-rapid-changes" class="w-full items-center justify-between gap-4 px-4 py-3">
-            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.rapid_changes') }}</native:text>
-            <native:toggle native:model="notificationRapidChanges" :a11y-label="__('ui.settings.rapid_changes')" />
-        </native:row>
-        <native:row ref="settings-daily-summary" class="w-full items-center justify-between gap-4 px-4 py-3">
-            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.daily_summary') }}</native:text>
-            <native:toggle native:model="notificationDailySummary" :a11y-label="__('ui.settings.daily_summary')" />
-        </native:row>
+    </native:list-section>
 
+    <native:list-section header="{{ __('ui.settings.automatic_tips') }}" footer="{{ __('ui.settings.automatic_tips_note') }}">
+        <native:row ref="settings-tip-heat-humidity" class="w-full items-center justify-between gap-4 px-4 py-3">
+            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.tip_heat_humidity') }}</native:text>
+            <native:toggle native:model="notificationHeatHumidity" :a11y-label="__('ui.settings.tip_heat_humidity')" />
+        </native:row>
+        <native:row ref="settings-tip-uv-high" class="w-full items-center justify-between gap-4 px-4 py-3">
+            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.tip_uv_high') }}</native:text>
+            <native:toggle native:model="notificationUvHigh" :a11y-label="__('ui.settings.tip_uv_high')" />
+        </native:row>
+        <native:row ref="settings-tip-rain-soon" class="w-full items-center justify-between gap-4 px-4 py-3">
+            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.tip_rain_soon') }}</native:text>
+            <native:toggle native:model="notificationRainSoon" :a11y-label="__('ui.settings.tip_rain_soon')" />
+        </native:row>
+        <native:row ref="settings-tip-strong-wind" class="w-full items-center justify-between gap-4 px-4 py-3">
+            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.tip_strong_wind') }}</native:text>
+            <native:toggle native:model="notificationStrongWind" :a11y-label="__('ui.settings.tip_strong_wind')" />
+        </native:row>
+        <native:row ref="settings-tip-temperature-change" class="w-full items-center justify-between gap-4 px-4 py-3">
+            <native:text class="flex-1 text-base text-theme-on-surface">{{ __('ui.settings.tip_temperature_change') }}</native:text>
+            <native:toggle native:model="notificationRapidTemperatureChange" :a11y-label="__('ui.settings.tip_temperature_change')" />
+        </native:row>
+    </native:list-section>
+
+    <native:list-section header="{{ __('ui.settings.permissions') }}">
         @if ($notificationPermissionGranted === true)
             <native:list-item
                 ref="settings-notification-status"

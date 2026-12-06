@@ -21,25 +21,30 @@ final class BackgroundAlertSchedule
         }
 
         $notificationsEnabled = $this->settingEnabled('notifications_enabled', true);
-        $locations = $notificationsEnabled ? Location::query()
+        $location = $notificationsEnabled ? Location::query()
             ->with(['climateAlerts' => fn ($query) => $query->where('enabled', true)])
-            ->orderBy('id')
-            ->get()
-            ->map(function (Location $location): array {
-                $alerts = $location->climateAlerts->map(
-                    fn (ClimateAlert $alert): array => $this->alertPayload($location, $alert),
-                )->values()->all();
+            ->orderByDesc('is_default')
+            ->orderBy('sort_order')
+            ->orderBy('created_at')
+            ->first() : null;
+        $locations = $location === null ? [] : [[
+            'id' => $location->id,
+            'name' => $location->name,
+            'latitude' => (float) $location->latitude,
+            'longitude' => (float) $location->longitude,
+            'alerts' => $location->climateAlerts
+                ->map(fn (ClimateAlert $alert): array => $this->alertPayload($location, $alert))
+                ->values()
+                ->all(),
+        ]];
 
-                return [
-                    'id' => $location->id,
-                    'name' => $location->name,
-                    'latitude' => (float) $location->latitude,
-                    'longitude' => (float) $location->longitude,
-                    'alerts' => $alerts,
-                ];
-            })
-            ->values()
-            ->all() : [];
+        $recommendations = app(WeatherRecommendationService::class);
+        $recommendationRules = $notificationsEnabled
+            ? array_values(array_filter(
+                $recommendations->notificationRules(),
+                fn (array $rule): bool => $recommendations->notificationRuleEnabled($rule['code']),
+            ))
+            : [];
 
         $configuredEndpoint = rtrim((string) config(
             'services.open_meteo.url',
@@ -56,11 +61,8 @@ final class BackgroundAlertSchedule
             'notifications' => [
                 'enabled' => $notificationsEnabled,
                 'critical' => $this->settingEnabled('notification_critical', true),
-                'recommendations' => $this->settingEnabled('notification_recommendations', true),
-                'rapidChanges' => $this->settingEnabled('notification_rapid_changes', true),
-                'dailySummary' => $this->settingEnabled('notification_daily_summary', false),
             ],
-            'recommendationRules' => app(WeatherRecommendationService::class)->notificationRules(),
+            'recommendationRules' => $recommendationRules,
         ], JSON_THROW_ON_ERROR));
     }
 

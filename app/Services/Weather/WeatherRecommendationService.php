@@ -7,11 +7,22 @@ use App\Domain\Weather\Data\WeatherPoint;
 use App\Domain\Weather\Data\WeatherRecommendation;
 use App\Domain\Weather\Enums\RecommendationPriority;
 use App\Domain\Weather\Enums\WeatherMetric;
+use App\Models\AppSetting;
 use App\Services\Localization\LocalePreferences;
 use Carbon\CarbonImmutable;
+use InvalidArgumentException;
 
 final class WeatherRecommendationService
 {
+    /** @var array<string, array{key: string, legacy: string}> */
+    private const NOTIFICATION_PREFERENCES = [
+        'heat_humidity' => ['key' => 'notification_tip_heat_humidity', 'legacy' => 'notification_recommendations'],
+        'uv_high' => ['key' => 'notification_tip_uv_high', 'legacy' => 'notification_recommendations'],
+        'rain_soon' => ['key' => 'notification_tip_rain_soon', 'legacy' => 'notification_recommendations'],
+        'strong_wind' => ['key' => 'notification_tip_strong_wind', 'legacy' => 'notification_recommendations'],
+        'rapid_temperature_change' => ['key' => 'notification_tip_rapid_temperature_change', 'legacy' => 'notification_rapid_changes'],
+    ];
+
     public function __construct(
         private readonly UnitPreferences $units,
         LocalePreferences $localePreferences,
@@ -173,6 +184,25 @@ final class WeatherRecommendationService
                 'change' => 6.0,
             ],
         ];
+    }
+
+    public function notificationRulePreferenceKey(string $code): string
+    {
+        return self::NOTIFICATION_PREFERENCES[$code]['key']
+            ?? throw new InvalidArgumentException("Unknown climate recommendation rule [{$code}].");
+    }
+
+    public function notificationRuleEnabled(string $code): bool
+    {
+        $preference = self::NOTIFICATION_PREFERENCES[$code]
+            ?? throw new InvalidArgumentException("Unknown climate recommendation rule [{$code}].");
+        $value = AppSetting::query()->whereKey($preference['key'])->value('value');
+
+        if ($value === null) {
+            $value = AppSetting::query()->whereKey($preference['legacy'])->value('value');
+        }
+
+        return $value === null || $value !== '0';
     }
 
     private function recommendation(

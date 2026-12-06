@@ -7,11 +7,11 @@
         >
             <native:filled-text-input
                 ref="location-name"
-                label="{{ __('ui.locations.farm_a11y') }}"
-                :placeholder="__('ui.locations.farm_example')"
+                label="{{ __('ui.locations.place_name') }}"
+                :placeholder="__('ui.locations.place_example')"
                 max-length="255"
                 native:model.blur="name"
-                :a11y-label="__('ui.locations.farm_a11y')"
+                :a11y-label="__('ui.locations.place_name')"
             />
             <native:list-item
                 ref="location-gps-info"
