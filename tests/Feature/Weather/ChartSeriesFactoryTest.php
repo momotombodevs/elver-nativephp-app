@@ -4,6 +4,7 @@ use App\Domain\Weather\Data\WeatherData;
 use App\Domain\Weather\Data\WeatherPoint;
 use App\Domain\Weather\Enums\WeatherMetric;
 use App\Models\Location;
+use App\Services\Localization\LocalePreferences;
 use App\Services\Weather\ChartSeriesFactory;
 use Carbon\CarbonImmutable;
 
@@ -106,6 +107,8 @@ it('rejects weekly chart ranges longer than seven days', function () {
 })->throws(InvalidArgumentException::class, 'between 1 and 7 days');
 
 it('uses the semantic accent foreground color for rain charts', function () {
+    app()->setLocale(LocalePreferences::SPANISH);
+
     expect(WeatherMetric::Temperature->color())->toBe(theme('primary'))
         ->and(WeatherMetric::Humidity->color())->toBe('#9B72D8')
         ->and(WeatherMetric::Precipitation->color())->toBe(theme('accent-foreground'))
